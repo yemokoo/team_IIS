@@ -1,7 +1,7 @@
 # config.py
 import carla
 
-# CARLA 설정
+# CARLA settings
 CARLA_HOST = "localhost"
 CARLA_PORT = 2000
 CARLA_TIMEOUT = 20.0
@@ -12,17 +12,17 @@ TARGET_TRAFFIC_LIGHT_COORDS = [
     carla.Location(x=-59.28, y=-51.51, z=1.14),  # light_3
 ]
 
-# 교차로 설정
-NUM_APPROACHES = 3  # 삼거리
-DECISION_INTERVAL = 10.0  # 신호 결정 간격
-FIXED_DELTA_SECONDS = 0.2  # CARLA 시뮬레이션 틱 간격
+# Intersection settings
+NUM_APPROACHES = 3  # Three-way intersection
+DECISION_INTERVAL = 10.0  # Signal decision interval
+FIXED_DELTA_SECONDS = 0.2  # CARLA simulation tick interval
 
-# YOLO 설정
+# YOLO settings
 YOLO_MODEL_PATH = r"C:\dream_data\dream_code\D.Semester\model_learning\runs\detect\train28\weights\best.pt"
 YOLO_CONF_THRESHOLD = 0.25
 YOLO_IOU_THRESHOLD = 0.45
 
-# DQN 설정
+# DQN settings
 LEARNING_RATE = 0.001          
 BUFFER_SIZE = 15000             
 LEARNING_STARTS = 300          
@@ -41,20 +41,20 @@ TOTAL_TIMESTEPS = 80000
 EVAL_FREQ = 200                
 N_EVAL_EPISODES = 5           
 
-# 시각화 설정
+# Visualization settings
 VISUALIZATION_ENABLED = True
 SCREEN_WIDTH = 1600
 SCREEN_HEIGHT = 900
 CAMERA_WIDTH = 800
 CAMERA_HEIGHT = 600
 
-# 저장 경로
+# Save paths
 CHECKPOINT_DIR = "checkpoints_logs_rl"
 BEST_MODEL_PATH = "checkpoints_logs_rl/best_model/best_model.zip"
 
-# DQN 설정 함수 추가
+# DQN configuration function
 def get_dqn_config():
-    """DQN 설정을 딕셔너리로 반환"""
+    """Return DQN configuration as dictionary"""
     return {
         'learning_rate': LEARNING_RATE,
         'buffer_size': BUFFER_SIZE,

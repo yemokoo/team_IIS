@@ -15,16 +15,18 @@ except ImportError:
     print("Visualization module not available")
 import config as cfg
 
+
 def main():
-    """메인 테스트 실행 함수"""
+    """Main test execution function"""
     parser = argparse.ArgumentParser(description="Test CARLA + YOLOv8 + DQN Traffic Signal Control")
-    parser.add_argument('--host', default=cfg.CARLA_HOST, help="CARLA 서버 호스트")
-    parser.add_argument('-p', '--port', type=int, default=cfg.CARLA_PORT, help="CARLA 서버 포트")
+    parser.add_argument('--host', default=cfg.CARLA_HOST, help="CARLA server host")
+    parser.add_argument('-p', '--port', type=int, default=cfg.CARLA_PORT, help="CARLA server port")
     parser.add_argument('--dqn-model-path', 
                         default=r"C:\Users\user\Desktop\예모\드림학기\D.Semester\checkpoints_logs_rl\model_step_4000.zip")
-    parser.add_argument('--yolo-model-path', default=cfg.YOLO_MODEL_PATH, help="YOLO 모델의 경로")
-    parser.add_argument('--test-episodes', type=int, default=10, help="테스트를 진행할 에피소드 수")
-    parser.add_argument('--headless', action='store_true', help="시각화 없이 헤드리스 모드로 실행")
+    parser.add_argument('--yolo-model-path', default=cfg.YOLO_MODEL_PATH, help="Path to YOLO model")
+    parser.add_argument('--test-episodes', type=int, default=10, help="Number of test episodes")
+    parser.add_argument('--headless', action='store_true', help="Run in headless mode without visualization")
+
 
     args = parser.parse_args()
     
@@ -33,11 +35,13 @@ def main():
     visualizer = None
     env = None
 
+
     try:
-        # --- 1. CARLA 시뮬레이터 연결 및 동기 모드 설정 ---
+        # --- 1. Connect to CARLA simulator and set synchronous mode ---
         client = carla.Client(args.host, args.port)
         client.set_timeout(cfg.CARLA_TIMEOUT)
         world = client.get_world()
+
 
 
         spectator = world.get_spectator()
@@ -45,7 +49,8 @@ def main():
         initial_rotation = carla.Rotation(pitch=-86.18, yaw=-88.45, roll=0.00)
         initial_transform = carla.Transform(initial_location, initial_rotation)
         spectator.set_transform(initial_transform)
-        print(f"초기 Spectator 시점 설정 완료: {initial_transform}")
+        print(f"Initial spectator viewpoint set: {initial_transform}")
+
 
         time.sleep(3)
         
@@ -54,21 +59,23 @@ def main():
         settings.synchronous_mode = True
         settings.fixed_delta_seconds = 0.1
         world.apply_settings(settings)
-        print("✅ CARLA 동기 모드 활성화됨.")
+        print("CARLA synchronous mode activated.")
 
-        # --- 2. 시각화 모듈 설정 ---
+
+        # --- 2. Set up visualization module ---
         if not args.headless and visualization_available:
             try:
                 visualizer = CarlaVisualizer(world, width=cfg.SCREEN_WIDTH, height=cfg.SCREEN_HEIGHT, 
                                              camera_width=cfg.CAMERA_WIDTH, camera_height=cfg.CAMERA_HEIGHT)
-                print("✅ 시각화 모듈 활성화됨.")
+                print("Visualization module activated.")
             except Exception as e:
-                print(f"⚠️ 시각화 모듈 초기화 실패: {e}. 헤드리스 모드로 강제 실행합니다.")
+                print(f"Visualization module initialization failed: {e}. Forcing headless mode.")
                 args.headless = True
         else:
-            print("💨 헤드리스 모드로 실행됩니다.")
+            print("Running in headless mode.")
 
-        # --- 3. 강화학습 환경 생성 ---
+
+        # --- 3. Create reinforcement learning environment ---
         yolo_config = {
             'model_path': args.yolo_model_path,
             'device': 'cuda' if torch.cuda.is_available() else 'cpu',
@@ -89,21 +96,23 @@ def main():
             use_visualization_cameras=(not args.headless) 
         )
         env.setup_carla_environment(client)
-        print("✅ TrafficSignalEnv 환경 생성 및 Client 설정 완료.")
+        print("TrafficSignalEnv environment created and client setup complete.")
         
         agent = TrafficDQNAgent(env)
         if os.path.exists(args.dqn_model_path):
-            print(f"🧠 DQN 모델 로드: {args.dqn_model_path}")
+            print(f"Loading DQN model: {args.dqn_model_path}")
             agent.load(args.dqn_model_path)
         else:
-            print(f"❌ 치명적 오류: DQN 모델 파일을 찾을 수 없습니다! 경로: {args.dqn_model_path}")
+            print(f"Fatal error: DQN model file not found! Path: {args.dqn_model_path}")
             return
+
 
         episode_rewards = []
         episode_avg_wait_vehicles = []
         episode_throughputs = []
 
-        print(f"\n--- 총 {args.test_episodes} 에피소드 테스트 시작 ---")
+
+        print(f"\n--- Starting test for {args.test_episodes} episodes ---")
         
         for episode in range(args.test_episodes):
             obs, _ = env.reset()
@@ -121,9 +130,11 @@ def main():
                 step_count += 1
                 total_waiting_vehicles_in_episode += sum(info.get('vehicle_counts', [])[::2])
 
+
                 if visualizer:
                     if not visualizer.update_display(env):
                         done = True
+
 
             episode_rewards.append(total_reward)
             avg_wait_vehicles = (total_waiting_vehicles_in_episode / step_count) if step_count > 0 else 0
@@ -131,35 +142,37 @@ def main():
             throughput = sum(info.get('accumulated_intersection_entries', []))
             episode_throughputs.append(throughput)
             
-            print(f"  - 에피소드 {episode+1}/{args.test_episodes} 완료 | 보상: {total_reward:.2f} | 평균 대기차량: {avg_wait_vehicles:.2f} | 처리량: {throughput}")
+            print(f"  - Episode {episode+1}/{args.test_episodes} complete | Reward: {total_reward:.2f} | Avg waiting vehicles: {avg_wait_vehicles:.2f} | Throughput: {throughput}")
+
 
     except KeyboardInterrupt:
-        print("\n⏹️ 사용자 요청으로 테스트를 중단합니다.")
+        print("\nTest interrupted by user request.")
     except Exception as e:
-        print(f"\n❌ 테스트 중 오류 발생: {e}")
+        print(f"\nError during test: {e}")
         traceback.print_exc()
         
     finally:
-        print("\n--- 📊 테스트 결과 요약 ---")
+        print("\n--- Test Results Summary ---")
         if 'episode_rewards' in locals() and episode_rewards:
             num_completed = len(episode_rewards)
-            print(f"  - 완료된 에피소드: {num_completed}")
-            print(f"  - 평균 보상: {np.mean(episode_rewards):.2f} ± {np.std(episode_rewards):.2f}")
-            print(f"  - 전체 평균 대기 차량 수/스텝: {np.mean(episode_avg_wait_vehicles):.2f}")
-            print(f"  - 에피소드 당 평균 처리량: {np.mean(episode_throughputs):.2f}")
+            print(f"  - Completed episodes: {num_completed}")
+            print(f"  - Average reward: {np.mean(episode_rewards):.2f} ± {np.std(episode_rewards):.2f}")
+            print(f"  - Overall average waiting vehicles per step: {np.mean(episode_avg_wait_vehicles):.2f}")
+            print(f"  - Average throughput per episode: {np.mean(episode_throughputs):.2f}")
         else:
-            print("  - 완료된 에피소드가 없습니다.")
+            print("  - No completed episodes.")
         
-        print("\n🧹 자원을 정리합니다...")
+        print("\nCleaning up resources...")
         if visualizer:
             visualizer.close()
         if env:
             env.close()
         if original_settings and world:
             world.apply_settings(original_settings)
-            print("  - CARLA 설정을 원래대로 복원했습니다.")
+            print("  - CARLA settings restored to original.")
         
-        print("🔚 테스트 스크립트 실행이 모두 종료되었습니다.")
+        print("Test script execution completed.")
+
 
 if __name__ == "__main__":
     main()

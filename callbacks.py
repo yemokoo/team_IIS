@@ -3,9 +3,10 @@ import time
 import pandas as pd
 from stable_baselines3.common.callbacks import BaseCallback
 
+
 class VisualizationCallback(BaseCallback):
     """
-    시각화용 커스텀 Callback
+    Custom Callback for visualization
     """
     def __init__(self, visualizer, env, update_freq=100, verbose=0):
         super().__init__(verbose)
@@ -21,8 +22,8 @@ class VisualizationCallback(BaseCallback):
         self.min_update_interval = 0.1
         
     def _on_training_start(self) -> None:
-        print("🎯 시각화와 함께 DQN 학습 시작!")
-        print(f"시각화 업데이트 주기: {self.update_freq} steps, 최소 간격: {self.min_update_interval}초")
+        print("DQN training started with visualization!")
+        print(f"Visualization update frequency: {self.update_freq} steps, minimum interval: {self.min_update_interval} seconds")
         
     def _on_step(self) -> bool:
         self.step_count += 1
@@ -36,22 +37,22 @@ class VisualizationCallback(BaseCallback):
         if (self.step_count % self.update_freq == 0 and current_time - self.last_update_time >= self.min_update_interval):
             try:
                 if not self.visualizer.update_display(self.env):
-                    print("❌ 시각화 창이 닫혔습니다. 학습을 중단합니다.")
+                    print("Visualization window closed. Training will be stopped.")
                     return False
                 self.last_update_time = current_time
                 if hasattr(self, 'num_timesteps') and self.num_timesteps > 0:
                     progress = (self.step_count / self.num_timesteps) * 100
-                    print(f"📊 학습 진행: {self.step_count}/{self.num_timesteps} steps ({progress:.1f}%)")
+                    print(f"Training progress: {self.step_count}/{self.num_timesteps} steps ({progress:.1f}%)")
             except Exception as e:
-                print(f"⚠️ 시각화 업데이트 중 오류: {e}")
+                print(f"Error during visualization update: {e}")
         
         if self.step_count % 500 == 0:
             if len(self.episode_rewards) > 0:
                 recent_rewards = self.episode_rewards[-10:]
                 avg_reward = sum(recent_rewards) / len(recent_rewards)
-                print(f"🔥 Step {self.step_count}: Ep {self.episode_count}, 최근 10 에피소드 평균 보상: {avg_reward:.2f}")
+                print(f"Step {self.step_count}: Ep {self.episode_count}, average reward of last 10 episodes: {avg_reward:.2f}")
             else:
-                print(f"🔥 Step {self.step_count}: Ep {self.episode_count}, 아직 완료된 에피소드 없음")
+                print(f"Step {self.step_count}: Ep {self.episode_count}, no completed episodes yet")
         return True
     
     def _on_rollout_end(self) -> None:
@@ -60,16 +61,17 @@ class VisualizationCallback(BaseCallback):
         if hasattr(self.locals, 'episode_rewards') and self.locals.get('episode_rewards'):
             episode_reward = self.locals['episode_rewards'][-1]
             self.episode_rewards.append(episode_reward)
-            print(f"✅ Episode {self.episode_count} 완료: 보상 {episode_reward:.2f}, 시간 {episode_time:.1f}초")
+            print(f"Episode {self.episode_count} completed: reward {episode_reward:.2f}, time {episode_time:.1f} seconds")
         self.current_episode_reward = 0
         self.episode_start_time = time.time()
     
     def _on_training_end(self) -> None:
-        print("🔚 시각화 종료")
+        print("Visualization ended")
+
 
 
 class TrainingProgressCallback(BaseCallback):
-    """학습 진행 상황 모니터링 및 모델 저장 Callback"""
+    """Callback for monitoring training progress and saving models"""
     def __init__(self, save_path: str, save_freq: int, verbose: int = 0):
         super().__init__(verbose)
         self.save_path = save_path
@@ -80,12 +82,13 @@ class TrainingProgressCallback(BaseCallback):
             model_path = os.path.join(self.save_path, f"model_step_{self.n_calls}.zip")
             self.model.save(model_path)
             if self.verbose > 0:
-                print(f"💾 중간 모델 저장: {model_path}")
+                print(f"Intermediate model saved: {model_path}")
         return True
+
 
 class EarlyStoppingCallback(BaseCallback):
     """
-    성능이 일정 기간 향상되지 않으면 학습을 조기 종료하는 콜백
+    Callback that early stops training if performance doesn't improve for a certain period
     """
     def __init__(self, eval_freq: int, log_dir: str, patience: int = 5, min_delta: float = 10.0, verbose: int = 1):
         super().__init__(verbose)
@@ -96,6 +99,7 @@ class EarlyStoppingCallback(BaseCallback):
         self.patience_counter = 0
         self.best_mean_reward = -float('inf')
 
+
     def _on_step(self) -> bool:
         if self.n_calls > 0 and self.n_calls % self.eval_freq == 0:
             try:
@@ -104,29 +108,31 @@ class EarlyStoppingCallback(BaseCallback):
                     latest_mean_reward = df['r'].tail(10).mean()
                     
                     if self.verbose > 0:
-                        print(f"\n[EarlyStopping] 현재 평균 보상: {latest_mean_reward:.2f}, 현재까지 최고 평균 보상: {self.best_mean_reward:.2f}")
+                        print(f"\n[EarlyStopping] Current average reward: {latest_mean_reward:.2f}, best average reward so far: {self.best_mean_reward:.2f}")
+
 
                     if latest_mean_reward > self.best_mean_reward + self.min_delta:
                         self.best_mean_reward = latest_mean_reward
                         self.patience_counter = 0
                         if self.verbose > 0:
-                            print(f"[EarlyStopping] 최고 보상 갱신! -> {self.best_mean_reward:.2f}. 인내심 카운터 초기화.")
+                            print(f"[EarlyStopping] Best reward updated! -> {self.best_mean_reward:.2f}. Patience counter reset.")
                     else:
                         self.patience_counter += 1
                         if self.verbose > 0:
-                            print(f"[EarlyStopping] 성능 향상 없음. 인내심 카운터: {self.patience_counter}/{self.patience}")
+                            print(f"[EarlyStopping] No performance improvement. Patience counter: {self.patience_counter}/{self.patience}")
+
 
                     if self.patience_counter >= self.patience:
-                        print(f"[EarlyStopping] {self.patience}번의 평가 동안 성능 향상이 없어 학습을 조기 종료합니다.")
-                        # 종료 직전 모델 저장
+                        print(f"[EarlyStopping] Training early stopped as no performance improvement for {self.patience} evaluations.")
+                        # Save model before termination
                         model_path = os.path.join(os.path.dirname(self.log_path), "early_stopped_model.zip")
                         self.model.save(model_path)
-                        print(f"💾 조기 종료 모델 저장: {model_path}")
+                        print(f"Early stopped model saved: {model_path}")
                         return False 
             except FileNotFoundError:
                 if self.verbose > 0:
-                    print(f"[EarlyStopping] 로그 파일 '{self.log_path}'를 찾을 수 없습니다. 평가가 끝난 후 실행됩니다.")
+                    print(f"[EarlyStopping] Log file '{self.log_path}' not found. Will run after evaluation is complete.")
             except Exception as e:
-                print(f"[EarlyStopping] 콜백 실행 중 오류 발생: {e}")
+                print(f"[EarlyStopping] Error occurred during callback execution: {e}")
         
         return True

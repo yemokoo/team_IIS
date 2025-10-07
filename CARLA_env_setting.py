@@ -2,11 +2,13 @@
 # -*- coding: utf-8 -*-
 # ---------------------------------------------------------------------
 #  CARLA Town10HD – Global Traffic Light Controller
-#  * 2025-05-26 최종 솔루션 (보행자 로직 및 교차로 패턴 개선)
+#  * 2025-05-26 Final solution (pedestrian logic and intersection pattern improvements)
 # ---------------------------------------------------------------------
+
 
 import glob, os, sys, time, argparse, logging, math
 from numpy import random
+
 
 try:
     sys.path.append(
@@ -22,11 +24,14 @@ try:
 except IndexError:
     pass
 
+
 import carla
 from carla import VehicleLightState as vls
 
 
+
 PEDESTRIAN_CROSSING_ALLOWED = False
+
 
 def get_actor_blueprints(world, fltr, generation):
     bps = world.get_blueprint_library().filter(fltr)
@@ -36,6 +41,7 @@ def get_actor_blueprints(world, fltr, generation):
         return [bp for bp in bps if int(bp.get_attribute("generation")) == g]
     except: return []
 
+
 CROSSWALK_COORDS = {
     "cw1": [(-32.25, -54.65), (-32.44, -71.18), (-29.83, -71.15), (-29.89, -54.88)],
     "cw2": [(-55.44, -48.95), (-38.16, -49.09), (-37.83, -46.57), (-55.19, -46.59)],
@@ -43,16 +49,20 @@ CROSSWALK_COORDS = {
 }
 CROSSWALK_BBOXES = {k: {"min_x": min(p[0] for p in v), "max_x": max(p[0] for p in v), "min_y": min(p[1] for p in v), "max_y": max(p[1] for p in v)} for k, v in CROSSWALK_COORDS.items()}
 
+
 def in_crosswalk_bbox(loc: carla.Location) -> bool:
     return any(box["min_x"] <= loc.x <= box["max_x"] and box["min_y"] <= loc.y <= box["max_y"] for box in CROSSWALK_BBOXES.values())
+
 
 def mid(p1, p2): return carla.Location(x=(p1[0] + p2[0]) / 2, y=(p1[1] + p2[1]) / 2, z=1.0)
 ALL_CROSSWALK_ENTRIES = [mid(v[0], v[3]) for v in CROSSWALK_COORDS.values()] + [mid(v[1], v[2]) for v in CROSSWALK_COORDS.values()]
 
+
 def near_crosswalk_entry(loc, th=5.0):
     return any(loc.distance(entry) <= th for entry in ALL_CROSSWALK_ENTRIES)
 
-# 전역 제어
+
+# Global control
 class GlobalTrafficManager:
     def __init__(self, world):
         self.world = world
@@ -63,6 +73,7 @@ class GlobalTrafficManager:
         self._define_primary_logic()
         self._define_secondary_logic()
 
+
     def _initialize_intersections(self):
         all_lights = list(self.world.get_actors().filter('traffic.traffic_light'))
         for tl in all_lights: tl.freeze(True)
@@ -70,7 +81,7 @@ class GlobalTrafficManager:
         primary_radius = 35.0
         primary_lights = {tl for tl in all_lights if tl.get_location().distance(primary_center) < primary_radius}
         self.primary_intersection = self.Intersection(primary_lights, is_primary=True)
-        print(f"주요 교차로 그룹 생성. {len(primary_lights)}개 신호등 포함.")
+        print(f"Primary intersection group created. {len(primary_lights)} traffic lights included.")
         remaining_lights = set(all_lights) - primary_lights
         while remaining_lights:
             ref_light = remaining_lights.pop()
@@ -78,7 +89,8 @@ class GlobalTrafficManager:
             new_group.add(ref_light)
             remaining_lights -= new_group
             self.secondary_intersections.append(self.Intersection(new_group))
-        print(f"나머지 {len(self.secondary_intersections)}개 교차로 그룹 생성.")
+        print(f"Remaining {len(self.secondary_intersections)} intersection groups created.")
+
 
     def _define_primary_logic(self):
         if not self.primary_intersection: return
@@ -94,6 +106,7 @@ class GlobalTrafficManager:
             {'d': G, 'p': False, 's': {l3.id: 'Green'}}, {'d': Y, 'p': False, 's': {l3.id: 'Yellow'}}, {'d': P, 'p': True,  's': {}},
         ]
         self.primary_intersection.phases = [{'duration': p['d'], 'ped': p['p'], 'states': {**base_state, **p['s']}} for p in phases]
+
 
     def _define_secondary_logic(self):
        
@@ -120,9 +133,11 @@ class GlobalTrafficManager:
                 {'duration': R, 'states': base_state},
             ]
 
+
     def tick(self):
         if self.primary_intersection: self.primary_intersection.tick(self.delta_seconds, self.world)
         for intersection in self.secondary_intersections: intersection.tick(self.delta_seconds, self.world)
+
 
     class Intersection:
         def __init__(self, lights, is_primary=False):
@@ -141,14 +156,16 @@ class GlobalTrafficManager:
             for light_id, state_str in phase['states'].items():
                 if light := world.get_actor(light_id): light.set_state(getattr(carla.TrafficLightState, state_str))
 
+
 class WalkerManager:
     def __init__(self, world, walker_info_list):
         self.world, self.walkers_data, self.timer = world, [], 0.0
         self.delta_seconds = world.get_settings().fixed_delta_seconds
         for info in walker_info_list:
             if (actor := self.world.get_actor(info["id"])) and (controller := self.world.get_actor(info["con_id"])):
-                # ### 개선된 로직 (crossing 상태 추가) ###
+                # Improved logic (added crossing state)
                 self.walkers_data.append({'actor': actor, 'controller': controller, 'init_speed': info['init_speed'], 'waiting': False, 'crossing': False, 'idle_ctrl': carla.WalkerControl(speed=0.0)})
+
 
     def tick(self):
         self.timer += self.delta_seconds
@@ -157,10 +174,12 @@ class WalkerManager:
         self.walkers_data = [data for data in self.walkers_data if data['actor'] and data['actor'].is_alive]
         for data in self.walkers_data: self.update_walker_state(data)
 
+
     def update_walker_state(self, data):
      
         actor, controller = data['actor'], data['controller']
         loc = actor.get_location()
+
 
       
         if data['crossing']:
@@ -168,7 +187,8 @@ class WalkerManager:
                 data['crossing'] = False 
             return 
 
-        # '대기 중' 상태일 때의 로직
+
+        # Logic when in 'waiting' state
         if data['waiting']:
             if PEDESTRIAN_CROSSING_ALLOWED:
                 controller.set_max_speed(data['init_speed'])
@@ -176,7 +196,7 @@ class WalkerManager:
                 data['waiting'] = False
                 data['crossing'] = True
             else:
-                # 신호가 계속 빨간불이면, 걷는 애니메이션을 멈추도록 제어
+                # If the signal continues to be red, control to stop walking animation
                 actor.apply_control(data['idle_ctrl'])
         elif near_crosswalk_entry(loc) and not PEDESTRIAN_CROSSING_ALLOWED:
             controller.stop()
@@ -184,7 +204,8 @@ class WalkerManager:
             data['waiting'] = True
         
 
-#  메인 실행부
+
+# Main execution part
 def main():
     parser = argparse.ArgumentParser(description="CARLA Global Traffic Light Control Script")
     parser.add_argument("--host", default="localhost", help="IP of the host server")
@@ -196,8 +217,10 @@ def main():
     parser.add_argument("--tm-port", default=8000, type=int, help="Port for Traffic Manager")
     args, _ = parser.parse_known_args()
 
+
     logging.basicConfig(format="%(levelname)s: %(message)s", level=logging.INFO)
     client, world, all_actor_ids = None, None, []
+
 
     try:
         client = carla.Client(args.host, args.port)
@@ -206,6 +229,7 @@ def main():
         
         spectator = world.get_spectator()
         spectator.set_transform(carla.Transform(carla.Location(x=-45.49, y=-57.45, z=47.10), carla.Rotation(pitch=-86.18, yaw=-88.45)))
+
 
         settings = world.get_settings()
         settings.synchronous_mode = True
@@ -217,8 +241,9 @@ def main():
         tm.set_global_distance_to_leading_vehicle(2.5)
         world.tick()
 
-        # --- 차량 스폰 ---
-        print("차량 스폰 중...")
+
+        # Vehicle spawning
+        print("Spawning vehicles...")
         bp_lib = world.get_blueprint_library()
         veh_bps = get_actor_blueprints(world, "vehicle.*", "All")
         excluded_filters = {"vehicle.bh.crossbike", "vehicle.diamondback.century", "vehicle.gazelle.omafiets"}
@@ -239,10 +264,10 @@ def main():
             batch.append(SpawnActor(bp, sp_pts.pop()).then(SetAutopilot(FutureActor, True, tm.get_port())))
         vehicle_ids = [r.actor_id for r in client.apply_batch_sync(batch, True) if not r.error]
         all_actor_ids.extend(vehicle_ids)
-        print(f"차량 {len(vehicle_ids)}대 스폰 완료.")
+        print(f"Vehicle spawn complete: {len(vehicle_ids)} vehicles.")
         
-        # --- 보행자 스폰 ---
-        print("보행자 스폰 중...")
+        # Pedestrian spawning
+        print("Spawning pedestrians...")
         walkers_info = []
         walk_bps = get_actor_blueprints(world, "walker.pedestrian.*", "2")
         batch_w, spawn_points_w = [], []
@@ -266,9 +291,9 @@ def main():
                 walkers_info.append({'id': walker.id, 'con_id': con_id, 'init_speed': speed})
         all_actor_ids.extend([info['id'] for info in walkers_info])
         all_actor_ids.extend([info['con_id'] for info in walkers_info])
-        print(f"보행자 {len(walkers_info)}명 및 컨트롤러 스폰 완료.")
+        print(f"Pedestrian spawn complete: {len(walkers_info)} walkers and controllers.")
         
-        # --- 컨트롤러 인스턴스 생성 및 실행 ---
+        # Controller instance creation and execution
         global_traffic_manager = GlobalTrafficManager(world)
         walker_manager = WalkerManager(world, walkers_info)
         for data in walker_manager.walkers_data:
@@ -276,19 +301,21 @@ def main():
             data['controller'].go_to_location(world.get_random_location_from_navigation())
             data['controller'].set_max_speed(data['init_speed'])
 
-        print("\n▶ 시뮬레이션 주 루프 시작 (Ctrl+C로 종료)")
+
+        print("\nSimulation main loop started (press Ctrl+C to exit)")
         
         while True:
             world.tick()
             global_traffic_manager.tick()
             walker_manager.tick()
 
+
     except KeyboardInterrupt:
-        print("\n사용자 요청으로 시뮬레이션 중단...")
+        print("\nSimulation interrupted by user request...")
     except Exception as e:
-        logging.exception(f"메인 루프에서 예기치 않은 오류 발생: {e}")
+        logging.exception(f"Unexpected error occurred in main loop: {e}")
     finally:
-        print("\n시뮬레이션 정리 중…")
+        print("\nCleaning up simulation...")
         if world:
             settings = world.get_settings()
             settings.synchronous_mode = False
@@ -298,14 +325,15 @@ def main():
                 try: tl.freeze(False)
                 except: pass
         if client and all_actor_ids:
-            print(f"{len(all_actor_ids)}개의 액터 파괴 시도...")
+            print(f"Attempting to destroy {len(all_actor_ids)} actors...")
             client.apply_batch([carla.command.DestroyActor(x) for x in all_actor_ids])
-        print("정리 작업 완료.")
+        print("Cleanup complete.")
+
 
 if __name__ == "__main__":
     try:
         main()
     except Exception as e:
-        logging.exception(f"스크립트 실행 중 최상위 오류 발생: {e}")
+        logging.exception(f"Top-level error occurred during script execution: {e}")
     finally:
         print("Done.")
